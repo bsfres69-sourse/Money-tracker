@@ -1,0 +1,126 @@
+{
+  "entities": {
+    "Expense": {
+      "title": "Expense",
+      "description": "A single user expense record stored under the user's private expenses subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the expense owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short expense title or merchant description (1..80 chars)."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Expense amount in user's selected currency (> 0)."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "FOOD",
+            "TRANSPORT",
+            "HOME",
+            "ENTERTAINMENT",
+            "HEALTH",
+            "SHOPPING",
+            "SUBSCRIPTIONS",
+            "OTHER"
+          ],
+          "description": "Expense category identifier."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note about the expense (<= 240 chars, omitted when null/empty)."
+        },
+        "spentAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the expense occurred."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "amount",
+        "category",
+        "spentAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BudgetSettings": {
+      "title": "BudgetSettings",
+      "description": "User monthly budget limit, savings goal, and currency configuration.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "monthlyLimit": {
+          "type": "number",
+          "description": "Monthly spending limit (> 0)."
+        },
+        "savingsGoal": {
+          "type": "number",
+          "description": "Target monthly savings goal (>= 0)."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": [
+            "RUB",
+            "USD",
+            "EUR",
+            "KZT",
+            "BYN"
+          ],
+          "description": "Currency code for display."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "monthlyLimit",
+        "savingsGoal",
+        "currencyCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": {
+        "$ref": "#/entities/Expense"
+      },
+      "description": "User-owned expense records."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/BudgetSettings"
+      },
+      "description": "User-owned budget and currency preferences (document id: 'budget')."
+    }
+  }
+}

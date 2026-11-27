@@ -1,0 +1,6 @@
+{
+  "name": "Копилка",
+  "description": "Простой и красивый трекер расходов и бюджета с персональными советами по экономии",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

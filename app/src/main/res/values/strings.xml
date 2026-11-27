@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Копилка</string>
+    <string name="nav_overview">Обзор</string>
+    <string name="nav_expenses">Траты</string>
+    <string name="nav_advice">Советы</string>
+    <string name="action_add_expense">Добавить трату</string>
+    <string name="action_sign_in_google">Войти через Google</string>
+    <string name="action_sign_out">Выйти</string>
+    <string name="auth_headline">Умный контроль расходов</string>
+    <string name="auth_subtitle">Записывайте траты за пару секунд, следите за лимитом и получайте персональные советы по экономии бюджета.</string>
+    <string name="budget_settings_title">Настройки бюджета</string>
+    <string name="empty_expenses_title">Пока нет трат в этом месяце</string>
+    <string name="empty_expenses_subtitle">Нажмите «+», чтобы записать первую покупку и увидеть аналитику бюджета.</string>
+    <string name="cd_hero_illustration">Иллюстрация сбережений и финансового роста</string>
+    <string name="cd_add_expense">Добавить новую трату</string>
+    <string name="cd_prev_month">Предыдущий месяц</string>
+    <string name="cd_next_month">Следующий месяц</string>
+    <string name="cd_budget_settings">Настройки бюджета</string>
+    <string name="cd_sign_out">Выйти из аккаунта</string>
+    <string name="notification_listener_label">Копилка — авто-учёт банковских трат</string>
+</resources>
