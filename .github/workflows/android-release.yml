@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Тег релиза (например, v1.0.0). Оставьте пустым, чтобы только собрать APK.'
+        description: 'Тег релиза (например, v1.0.0)'
         required: false
-        default: 'v1.0.0'
+        default: ''
 
 permissions:
   contents: write
@@ -22,19 +22,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Using Android SDK at: $SDK_DIR"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
 
-      - name: Set up Gradle
+      - name: Install Gradle 9.3.1
+        run: |
+          curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          mkdir -p "$HOME/gradle"
+          unzip -q /tmp/gradle.zip -d "$HOME/gradle"
+          echo "$HOME/gradle/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
 
       - name: Prepare debug keystore
         run: |
@@ -48,17 +58,20 @@ jobs:
           fi
 
       - name: Run parser unit tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.BankNotificationParserTest"
+        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.BankNotificationParserTest"
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug
 
-      - name: Rename APK for distribution
+      - name: Prepare APK for release
         id: apk
         run: |
-          TAG_NAME="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_tag }}" ]; then
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_tag }}" ]; then
             TAG_NAME="${{ inputs.release_tag }}"
+          else
+            TAG_NAME="v1.0.${{ github.run_number }}"
           fi
           mkdir -p release-assets
           cp app/build/outputs/apk/debug/app-debug.apk "release-assets/Kopilka-${TAG_NAME}.apk"
@@ -72,7 +85,6 @@ jobs:
           path: ${{ steps.apk.outputs.apk_path }}
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag_name }}
