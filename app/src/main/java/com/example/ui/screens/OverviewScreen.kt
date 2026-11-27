@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,7 +63,6 @@ fun OverviewScreen(
     isAutoTrackEnabled: Boolean,
     lastCapturedSummary: String?,
     pendingTransactions: List<CapturedTransaction>,
-    currency: CurrencyOption,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -349,10 +348,10 @@ fun OverviewScreen(
                             }
                         }
 
-                        items(
+                        itemsIndexed(
                             items = summary.monthExpenses.take(4),
-                            key = { it.id }
-                        ) { expense ->
+                            key = { index, exp -> "${exp.id.ifBlank { "exp" }}_$index" }
+                        ) { _, expense ->
                             ExpenseRowCard(
                                 expense = expense,
                                 currency = currency,

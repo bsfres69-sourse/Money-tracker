@@ -33,8 +33,9 @@ fun CategoryDonutChart(
     chartSize: Dp = 168.dp,
     strokeWidth: Dp = 20.dp
 ) {
-    val animProgress = remember(slices) { Animatable(0f) }
-    LaunchedEffect(slices) {
+    val totalAmount = slices.sumOf { it.amount }
+    val animProgress = remember { Animatable(0f) }
+    LaunchedEffect(slices.size, totalAmount) {
         animProgress.snapTo(0f)
         animProgress.animateTo(
             targetValue = 1f,
@@ -74,7 +75,7 @@ fun CategoryDonutChart(
 
                 slices.forEach { slice ->
                     val rawSweep = slice.shareFraction * totalSweep
-                    val sweep = (rawSweep - gapDegrees).coerceAtLeast(1.5f)
+                    val sweep = (rawSweep - gapDegrees).coerceAtLeast(0.5f)
                     if (rawSweep > 0.5f) {
                         drawArc(
                             color = slice.category.accentColor,

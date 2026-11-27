@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
 import com.example.model.BudgetSettings
 import com.example.model.CurrencyOption
 import com.example.model.Expense
@@ -23,80 +22,120 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-class ExpenseRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+class ExpenseRepository private constructor(
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth?,
+    private val localContext: Context?
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+    constructor(db: FirebaseFirestore, auth: FirebaseAuth = Firebase.auth) : this(
+        db = db,
+        auth = auth,
+        localContext = null
     )
 
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("Требуется вход через Google для работы с расходами.")
+    companion object {
+        fun create(context: Context): ExpenseRepository {
+            val appContext = context.applicationContext
+            return if (isFirebaseConfigured(appContext)) {
+                val dbId = getFirestoreDatabaseId(appContext)
+                val firestore = if (dbId != null) {
+                    FirebaseFirestore.getInstance(dbId)
+                } else {
+                    FirebaseFirestore.getInstance()
+                }
+                ExpenseRepository(db = firestore, auth = Firebase.auth, localContext = null)
+            } else {
+                ExpenseRepository(db = null, auth = null, localContext = appContext)
+            }
+        }
 
-    fun observeExpenses(userId: String): Flow<List<Expense>> = flow {
-        require(userId.isNotBlank()) { "User ID must not be blank" }
-        val path = "users/$userId/expenses"
-        emitAll(
-            db.collection("users")
-                .document(userId)
-                .collection("expenses")
-                .orderBy("spentAtMillis", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        Expense::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+        fun local(context: Context): ExpenseRepository = ExpenseRepository(
+            db = null,
+            auth = null,
+            localContext = context.applicationContext
         )
     }
 
-    fun observeBudgetSettings(userId: String): Flow<BudgetSettings?> = flow {
-        require(userId.isNotBlank()) { "User ID must not be blank" }
-        val path = "users/$userId/settings/budget"
-        emitAll(
-            db.collection("users")
-                .document(userId)
-                .collection("settings")
-                .document("budget")
-                .snapshots()
-                .map { snapshot ->
-                    if (snapshot.exists()) {
-                        snapshot.toObject(
-                            BudgetSettings::class.java,
+    private fun requireUserId(): String =
+        auth?.currentUser?.uid
+            ?: throw IllegalStateException("Требуется вход через Google для работы с расходами.")
+
+    fun observeExpenses(userId: String): Flow<List<Expense>> {
+        val localCtx = localContext
+        val firestore = db
+        if (firestore == null && localCtx != null) {
+            return LocalExpenseStore.observeExpenses(localCtx)
+        }
+        val activeDb = checkNotNull(firestore)
+        return flow {
+            require(userId.isNotBlank()) { "User ID must not be blank" }
+            val path = "users/$userId/expenses"
+            emitAll(
+                activeDb.collection("users")
+                    .document(userId)
+                    .collection("expenses")
+                    .orderBy("spentAtMillis", Query.Direction.DESCENDING)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            Expense::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                         )
-                    } else {
-                        null
                     }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        }
+                        throw error
                     }
-                    throw error
-                }
-        )
+            )
+        }
+    }
+
+    fun observeBudgetSettings(userId: String): Flow<BudgetSettings?> {
+        val localCtx = localContext
+        val firestore = db
+        if (firestore == null && localCtx != null) {
+            return LocalExpenseStore.observeBudgetSettings(localCtx)
+        }
+        val activeDb = checkNotNull(firestore)
+        return flow {
+            require(userId.isNotBlank()) { "User ID must not be blank" }
+            val path = "users/$userId/settings/budget"
+            emitAll(
+                activeDb.collection("users")
+                    .document(userId)
+                    .collection("settings")
+                    .document("budget")
+                    .snapshots()
+                    .map { snapshot ->
+                        if (snapshot.exists()) {
+                            snapshot.toObject(
+                                BudgetSettings::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                        }
+                        throw error
+                    }
+            )
+        }
     }
 
     suspend fun addExpense(
@@ -107,6 +146,12 @@ class ExpenseRepository(
         note: String?,
         spentAtMillis: Long
     ): Result<Unit> {
+        val localCtx = localContext
+        val firestore = db
+        if (firestore == null && localCtx != null) {
+            return LocalExpenseStore.addExpense(localCtx, title, amount, category, note, spentAtMillis)
+        }
+        val activeDb = checkNotNull(firestore)
         var docPath = "users/$userId/expenses"
         return try {
             val uid = requireUserId()
@@ -116,7 +161,7 @@ class ExpenseRepository(
             require(amount > 0.0 && amount <= 100_000_000.0) { "Сумма должна быть больше 0." }
             require(spentAtMillis > 0L) { "Некорректная дата расхода." }
 
-            val docRef = db.collection("users").document(uid).collection("expenses").document()
+            val docRef = activeDb.collection("users").document(uid).collection("expenses").document()
             docPath = docRef.path
             val payload = Expense.toCreateMap(
                 userId = uid,
@@ -145,6 +190,12 @@ class ExpenseRepository(
         note: String?,
         spentAtMillis: Long
     ): Result<Unit> {
+        val localCtx = localContext
+        val firestore = db
+        if (firestore == null && localCtx != null) {
+            return LocalExpenseStore.updateExpense(localCtx, expenseId, title, amount, category, note, spentAtMillis)
+        }
+        val activeDb = checkNotNull(firestore)
         val docPath = "users/$userId/expenses/$expenseId"
         return try {
             val uid = requireUserId()
@@ -164,7 +215,7 @@ class ExpenseRepository(
                 "spentAtMillis" to spentAtMillis,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("users")
+            activeDb.collection("users")
                 .document(uid)
                 .collection("expenses")
                 .document(expenseId)
@@ -180,13 +231,19 @@ class ExpenseRepository(
     }
 
     suspend fun deleteExpense(userId: String, expenseId: String): Result<Unit> {
+        val localCtx = localContext
+        val firestore = db
+        if (firestore == null && localCtx != null) {
+            return LocalExpenseStore.deleteExpense(localCtx, expenseId)
+        }
+        val activeDb = checkNotNull(firestore)
         val docPath = "users/$userId/expenses/$expenseId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Пользователь изменился; удаление отменено." }
             require(expenseId.isNotBlank()) { "Некорректный ID расхода." }
 
-            db.collection("users")
+            activeDb.collection("users")
                 .document(uid)
                 .collection("expenses")
                 .document(expenseId)
@@ -207,6 +264,12 @@ class ExpenseRepository(
         savingsGoal: Double,
         currency: CurrencyOption
     ): Result<Unit> {
+        val localCtx = localContext
+        val firestore = db
+        if (firestore == null && localCtx != null) {
+            return LocalExpenseStore.saveBudgetSettings(localCtx, monthlyLimit, savingsGoal, currency)
+        }
+        val activeDb = checkNotNull(firestore)
         val docPath = "users/$userId/settings/budget"
         return try {
             val uid = requireUserId()
@@ -218,7 +281,7 @@ class ExpenseRepository(
                 "Цель накоплений не может быть отрицательной."
             }
 
-            val docRef = db.collection("users")
+            val docRef = activeDb.collection("users")
                 .document(uid)
                 .collection("settings")
                 .document("budget")

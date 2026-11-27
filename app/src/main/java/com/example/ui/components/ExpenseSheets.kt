@@ -65,7 +65,8 @@ import com.example.model.CurrencyOption
 import com.example.model.Expense
 import com.example.model.ExpenseCategory
 import java.util.Calendar
-import kotlin.math.roundToInt
+import java.util.TimeZone
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -103,7 +104,7 @@ fun AddEditExpenseSheet(
                 ?: prefilledTransaction?.let { "Из сообщения • ${it.sourceBank}" }.orEmpty()
         )
     }
-    var spentAtMillis by remember(editingExpense) {
+    var spentAtMillis by remember(editingExpense, prefilledTransaction) {
         mutableLongStateOf(editingExpense?.spentAtMillis ?: System.currentTimeMillis())
     }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -234,8 +235,8 @@ fun AddEditExpenseSheet(
                     Surface(
                         onClick = {
                             val current = amountText.toDoubleOrNull() ?: 0.0
-                            val next = current + addVal
-                            amountText = if (next % 1.0 == 0.0) next.roundToInt().toString() else next.toString()
+                            val next = (current + addVal).coerceAtMost(100_000_000.0)
+                            amountText = if (next % 1.0 == 0.0) next.roundToLong().toString() else next.toString()
                             validationError = null
                         },
                         shape = RoundedCornerShape(50),
@@ -419,8 +420,20 @@ fun AddEditExpenseSheet(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        datePickerState.selectedDateMillis?.let { picked ->
-                            spentAtMillis = picked
+                        datePickerState.selectedDateMillis?.let { utcPicked ->
+                            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = utcPicked
+                            }
+                            val localCal = Calendar.getInstance().apply {
+                                set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                set(Calendar.HOUR_OF_DAY, 12)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            spentAtMillis = localCal.timeInMillis
                         }
                         showDatePicker = false
                     }
@@ -448,10 +461,10 @@ fun BudgetSettingsDialog(
     onSave: (monthlyLimit: Double, savingsGoal: Double, currency: CurrencyOption) -> Unit
 ) {
     var limitText by remember(currentSettings) {
-        mutableStateOf(currentSettings.monthlyLimit.roundToInt().toString())
+        mutableStateOf(currentSettings.monthlyLimit.roundToLong().toString())
     }
     var goalText by remember(currentSettings) {
-        mutableStateOf(currentSettings.savingsGoal.roundToInt().toString())
+        mutableStateOf(currentSettings.savingsGoal.roundToLong().toString())
     }
     var selectedCurrency by remember(currentSettings) {
         mutableStateOf(currentSettings.currency())

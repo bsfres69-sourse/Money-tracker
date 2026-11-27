@@ -1,6 +1,8 @@
 package com.example
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -38,6 +41,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -73,6 +77,7 @@ import com.example.data.ExpenseRepository
 import com.example.data.attemptAutoSignIn
 import com.example.data.authStateFlow
 import com.example.data.configureAppCheck
+import com.example.data.isFirebaseConfigured
 import com.example.data.signOut
 import com.example.model.Expense
 import com.example.ui.BudgetViewModel
@@ -86,7 +91,7 @@ import com.example.ui.screens.OverviewScreen
 import com.example.ui.theme.KopilkaTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 private enum class AppTab(
     val labelRes: Int,
@@ -142,7 +147,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedTextIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/plain") == true) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
                 val parsed = BankNotificationParser.parse("", null, sharedText)
@@ -160,9 +165,23 @@ private fun AppContent(
     onConsumeSharedTransaction: () -> Unit
 ) {
     val context = LocalContext.current
+    val cloudAvailable = remember(context) { isFirebaseConfigured(context) }
+
+    if (!cloudAvailable) {
+        MainBudgetShell(
+            currentUserId = "local_user",
+            userDisplayName = null,
+            isCloudMode = false,
+            incomingSharedTransaction = incomingSharedTransaction,
+            onConsumeSharedTransaction = onConsumeSharedTransaction,
+            onSignOut = {}
+        )
+        return
+    }
+
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val auth = Firebase.auth
+    val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
     LaunchedEffect(Unit) {
@@ -185,6 +204,7 @@ private fun AppContent(
             MainBudgetShell(
                 currentUserId = user.uid,
                 userDisplayName = user.displayName,
+                isCloudMode = true,
                 incomingSharedTransaction = incomingSharedTransaction,
                 onConsumeSharedTransaction = onConsumeSharedTransaction,
                 onSignOut = {
@@ -203,24 +223,26 @@ private fun AppContent(
 private fun MainBudgetShell(
     currentUserId: String,
     userDisplayName: String?,
+    isCloudMode: Boolean,
     incomingSharedTransaction: ParsedBankTransaction?,
     onConsumeSharedTransaction: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val uiScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val viewModel: BudgetViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_$isCloudMode",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val repo = if (isCloudMode) ExpenseRepository.create(app) else ExpenseRepository.local(app)
                 BudgetViewModel(
-                    repository = ExpenseRepository(db),
+                    repository = repo,
                     advisorRepository = BudgetAdvisorRepository(),
                     currentUserId = currentUserId
                 )
@@ -257,7 +279,6 @@ private fun MainBudgetShell(
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showAutoTrackDialog by remember { mutableStateOf(false) }
 
-    // Open AddExpense sheet automatically when user shares bank text to Копилка
     LaunchedEffect(incomingSharedTransaction) {
         if (incomingSharedTransaction != null) {
             editingExpense = null
@@ -267,7 +288,6 @@ private fun MainBudgetShell(
         }
     }
 
-    // Refresh Notification Access permission and flush queued bank notifications on resume
     DisposableEffect(lifecycleOwner, currentUserId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -281,14 +301,29 @@ private fun MainBudgetShell(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val openSystemNotificationSettings = {
-        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+    val openSystemNotificationSettings: () -> Unit = {
+        val primaryIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        try {
+            context.startActivity(primaryIntent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                val fallbackIntent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallbackIntent)
+            } catch (_: Exception) {
+                uiScope.launch {
+                    snackbarHostState.showSnackbar("Откройте доступ к уведомлениям в настройках Android")
+                }
+            }
+        }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
         viewModel.snackbarEvents.collect { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -317,24 +352,39 @@ private fun MainBudgetShell(
                         }
                     },
                     actions = {
-                        if (!userDisplayName.isNullOrBlank()) {
-                            Text(
-                                text = userDisplayName.substringBefore(" "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onSignOut,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = stringResource(R.string.cd_sign_out)
-                            )
+                        if (isCloudMode) {
+                            if (!userDisplayName.isNullOrBlank()) {
+                                Text(
+                                    text = userDisplayName.substringBefore(" "),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onSignOut,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("sign_out_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = stringResource(R.string.cd_sign_out)
+                                )
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.mode_local_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -443,7 +493,6 @@ private fun MainBudgetShell(
                                 isAutoTrackEnabled = isAutoTrackEnabled,
                                 lastCapturedSummary = lastCapturedSummary,
                                 pendingTransactions = pendingTransactions,
-                                currency = settings.currency(),
                                 onPreviousMonth = { viewModel.shiftMonth(-1) },
                                 onNextMonth = { viewModel.shiftMonth(1) },
                                 onOpenSettings = { showBudgetDialog = true },

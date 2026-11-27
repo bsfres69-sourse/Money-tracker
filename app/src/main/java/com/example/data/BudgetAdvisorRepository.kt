@@ -9,6 +9,7 @@ import com.example.model.Expense
 import com.example.model.ExpenseCategory
 import com.example.model.InstantInsight
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.generationConfig
@@ -24,6 +25,15 @@ import kotlin.math.roundToInt
 private const val TAG = "BudgetAdvisorRepo"
 
 class BudgetAdvisorRepository {
+
+    private fun ensureFirebaseAiAvailable() {
+        val initialized = runCatching { FirebaseApp.getInstance() }.isSuccess
+        if (!initialized) {
+            throw IllegalStateException(
+                "Облачный ИИ-советник недоступен в сборке без Firebase (google-services.json). Локальный расчёт бюджета выше работает полностью."
+            )
+        }
+    }
 
     private val adviceSchema = Schema.obj(
         properties = mapOf(
@@ -179,6 +189,7 @@ class BudgetAdvisorRepository {
         monthExpenses: List<Expense>,
         settings: BudgetSettings
     ): AiBudgetReport {
+        ensureFirebaseAiAvailable()
         val symbol = settings.currency().symbol
         val totalSpent = monthExpenses.sumOf { it.amount }
         val categorySummary = monthExpenses.groupBy { it.categoryEnum() }
@@ -264,6 +275,7 @@ class BudgetAdvisorRepository {
         monthExpenses: List<Expense>,
         settings: BudgetSettings
     ): Flow<String> = flow {
+        ensureFirebaseAiAvailable()
         val symbol = settings.currency().symbol
         val totalSpent = monthExpenses.sumOf { it.amount }
         val breakdown = monthExpenses.groupBy { it.categoryEnum() }

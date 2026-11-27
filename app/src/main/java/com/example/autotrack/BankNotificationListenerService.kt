@@ -4,10 +4,11 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import com.example.R
 import com.example.data.ExpenseRepository
+import com.example.data.LocalExpenseStore
+import com.example.data.getFirestoreDatabaseId
+import com.example.data.isFirebaseConfigured
 import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.UUID
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 private const val TAG = "BankNotifListener"
 
@@ -44,7 +45,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
         val parsed = BankNotificationParser.parse(pkg, title, body) ?: return
         val now = System.currentTimeMillis()
-        val dedupKey = "${pkg}_${parsed.amount.roundToInt()}_${parsed.title.lowercase()}"
+        val dedupKey = "${pkg}_${parsed.amount.roundToLong()}_${parsed.title.lowercase()}"
         if (AutoTrackPreferences.isDuplicateAndMark(applicationContext, dedupKey, now)) {
             return
         }
@@ -63,37 +64,44 @@ class BankNotificationListenerService : NotificationListenerService() {
             AutoTrackPreferences.addPending(applicationContext, captured)
             AutoTrackPreferences.recordLastCaptured(
                 applicationContext,
-                "Найдено: ${captured.title} (${captured.amount.roundToInt()})"
+                "Найдено: ${captured.title} (${captured.amount.roundToLong()})"
             )
             return
         }
 
         serviceScope.launch {
-            val savedToCloud = trySaveToFirestore(captured)
-            if (savedToCloud) {
+            val saved = trySaveCapturedTransaction(captured)
+            if (saved) {
                 AutoTrackPreferences.recordLastCaptured(
                     applicationContext,
-                    "Авто-запись: ${captured.title} • ${captured.amount.roundToInt()}"
+                    "Авто-запись: ${captured.title} • ${captured.amount.roundToLong()}"
                 )
             } else {
                 // Queue locally if user isn't signed in or offline, so no expense is lost
                 AutoTrackPreferences.addPending(applicationContext, captured)
                 AutoTrackPreferences.recordLastCaptured(
                     applicationContext,
-                    "В очереди: ${captured.title} • ${captured.amount.roundToInt()}"
+                    "В очереди: ${captured.title} • ${captured.amount.roundToLong()}"
                 )
             }
         }
     }
 
-    private suspend fun trySaveToFirestore(captured: CapturedTransaction): Boolean {
+    private suspend fun trySaveCapturedTransaction(captured: CapturedTransaction): Boolean {
         return try {
-            if (FirebaseApp.getApps(applicationContext).isEmpty()) {
-                FirebaseApp.initializeApp(applicationContext)
+            if (!isFirebaseConfigured(applicationContext)) {
+                return LocalExpenseStore.addExpense(
+                    context = applicationContext,
+                    title = captured.title,
+                    amount = captured.amount,
+                    category = captured.category,
+                    note = "Авто-учёт • ${captured.sourceBank}",
+                    spentAtMillis = captured.capturedAtMillis
+                ).isSuccess
             }
             val uid = Firebase.auth.currentUser?.uid ?: return false
-            val dbId = applicationContext.getString(R.string.firestore_database_id)
-            val db = FirebaseFirestore.getInstance(dbId)
+            val dbId = getFirestoreDatabaseId(applicationContext)
+            val db = if (dbId != null) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
             val repo = ExpenseRepository(db)
             val result = repo.addExpense(
                 userId = uid,

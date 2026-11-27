@@ -17,6 +17,8 @@ import com.example.ui.components.formatMonthYearRu
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -105,6 +107,7 @@ class BudgetViewModel(
 
     private var aiReportJob: Job? = null
     private var aiChatJob: Job? = null
+    private val pendingSyncMutex = Mutex()
 
     val expensesState: StateFlow<UiState<List<Expense>>> = repository.observeExpenses(currentUserId)
         .map<List<Expense>, UiState<List<Expense>>> { UiState.Success(it) }
@@ -313,29 +316,32 @@ class BudgetViewModel(
     }
 
     fun syncPendingIfImmediate(context: Context) {
-        AutoTrackPreferences.refreshState(context)
-        if (!AutoTrackPreferences.isAutoSaveImmediate(context)) return
-        val pending = AutoTrackPreferences.readPending(context)
-        if (pending.isEmpty()) return
+        val appContext = context.applicationContext
+        AutoTrackPreferences.refreshState(appContext)
+        if (!AutoTrackPreferences.isAutoSaveImmediate(appContext)) return
 
         viewModelScope.launch {
-            var syncedCount = 0
-            pending.forEach { item ->
-                val res = repository.addExpense(
-                    userId = currentUserId,
-                    title = item.title,
-                    amount = item.amount,
-                    category = item.category,
-                    note = "Авто-учёт • ${item.sourceBank}",
-                    spentAtMillis = item.capturedAtMillis
-                )
-                if (res.isSuccess) {
-                    AutoTrackPreferences.removePending(context, item.id)
-                    syncedCount++
+            pendingSyncMutex.withLock {
+                val pending = AutoTrackPreferences.readPending(appContext)
+                if (pending.isEmpty()) return@withLock
+                var syncedCount = 0
+                pending.forEach { item ->
+                    val res = repository.addExpense(
+                        userId = currentUserId,
+                        title = item.title,
+                        amount = item.amount,
+                        category = item.category,
+                        note = "Авто-учёт • ${item.sourceBank}",
+                        spentAtMillis = item.capturedAtMillis
+                    )
+                    if (res.isSuccess) {
+                        AutoTrackPreferences.removePending(appContext, item.id)
+                        syncedCount++
+                    }
                 }
-            }
-            if (syncedCount > 0) {
-                _snackbarEvents.tryEmit("Синхронизировано авто-трат: $syncedCount")
+                if (syncedCount > 0) {
+                    _snackbarEvents.tryEmit("Синхронизировано авто-трат: $syncedCount")
+                }
             }
         }
     }

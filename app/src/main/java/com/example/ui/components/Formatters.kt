@@ -15,7 +15,7 @@ private val russianMonthsNominative = listOf(
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
 )
 
-private val russianLocale = Locale("ru", "RU")
+private val russianLocale: Locale = Locale.Builder().setLanguage("ru").setRegion("RU").build()
 
 fun formatCurrency(amount: Double, currency: CurrencyOption, showDecimalsIfNonZero: Boolean = true): String {
     val symbols = DecimalFormatSymbols(russianLocale).apply {

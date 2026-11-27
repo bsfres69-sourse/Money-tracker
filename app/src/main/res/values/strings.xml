@@ -18,4 +18,5 @@
     <string name="cd_budget_settings">Настройки бюджета</string>
     <string name="cd_sign_out">Выйти из аккаунта</string>
     <string name="notification_listener_label">Копилка — авто-учёт банковских трат</string>
+    <string name="mode_local_badge">Локально</string>
 </resources>
