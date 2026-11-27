@@ -18,6 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -57,11 +60,12 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Run parser unit tests
-        run: gradle --no-daemon :app:testDebugUnitTest --tests "com.example.BankNotificationParserTest"
-
-      - name: Build Debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Run unit tests and build Debug APK
+        run: |
+          gradle :app:testDebugUnitTest --tests "com.example.BankNotificationParserTest" :app:assembleDebug \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.workers.max=2 \
+            --stacktrace
 
       - name: Prepare APK for release
         id: apk
